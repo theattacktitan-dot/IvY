@@ -31,8 +31,16 @@
   #status-text { display:block; font-size:0.8rem; color:#6a8c7c; text-align:center; margin-bottom:6px; }
   #text-input { flex:1; min-width:0; background:transparent; border:none; outline:none; color:#e8f2ec; font-size:1rem; font-family:inherit; }
   #send-btn { flex:none; border:none; border-radius:999px; padding:10px 14px; background:#16281f; color:#e8f2ec; font-size:0.9rem; }
-  #mic-btn { flex:none; width:48px; height:48px; border-radius:50%; border:none; background:linear-gradient(135deg,#2f9e6a,#7fd9a4); display:flex; align-items:center; justify-content:center; box-shadow:0 0 22px 4px rgba(63,174,116,0.55); position:relative; z-index:1; }
-  #mic-btn.listening { box-shadow:0 0 30px 8px rgba(127,217,164,0.8); }
+  #mic-btn { flex:none; width:48px; height:48px; border-radius:50%; border:none; background:radial-gradient(circle at 50% 35%,#c9a2ff 0%,#7b2ff7 50%,#2a0a5e 100%); display:flex; align-items:center; justify-content:center; position:relative; z-index:1; animation:aura 2.4s ease-in-out infinite; }
+  #mic-btn.listening { animation:aura-strong 0.9s ease-in-out infinite; }
+  @keyframes aura {
+    0%, 100% { box-shadow:0 0 14px 3px rgba(123,47,247,0.6), 0 0 30px 8px rgba(76,29,149,0.35); }
+    50%      { box-shadow:0 0 20px 6px rgba(168,85,247,0.8), 0 0 42px 14px rgba(91,33,182,0.45); }
+  }
+  @keyframes aura-strong {
+    0%, 100% { box-shadow:0 0 22px 7px rgba(168,85,247,0.85), 0 0 46px 16px rgba(91,33,182,0.55); }
+    50%      { box-shadow:0 0 32px 12px rgba(201,162,255,0.95), 0 0 64px 24px rgba(123,47,247,0.6); }
+  }
   #mic-btn svg { width:20px; height:20px; fill:none; stroke:white; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
   #key-panel { position:fixed; inset:0; z-index:10; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(1,4,2,0.94); }
   .key-box { width:100%; max-width:380px; background:#0a1510; border:1px solid #16281f; border-radius:18px; padding:20px; color:#e8f2ec; }
@@ -381,6 +389,15 @@
     let speaking = false;
     let currentAudio = null;
 
+    // The phone voice may never report back after being stopped, so stopping releases the wait too.
+    let releaseSpeech = null;
+    function ttsSay(text) {
+      return Promise.race([
+        TextToSpeech.speak({ text: text, lang: 'en-US', rate: 1.0, pitch: 1.0, volume: 1.0 }),
+        new Promise(function (resolve) { releaseSpeech = resolve; })
+      ]);
+    }
+
     // Cuts off whatever Ivy is saying, recorded clip or phone voice.
     async function stopSpeaking() {
       try { await TextToSpeech.stop(); } catch (e) {}
@@ -388,6 +405,9 @@
         try { currentAudio.pause(); currentAudio.dispatchEvent(new Event('ended')); } catch (e) {}
         currentAudio = null;
       }
+      if (releaseSpeech) releaseSpeech();
+      speaking = false;
+      statusEl.textContent = 'Tap to speak';
     }
 
     // Live replies use the phone's built-in voice.
@@ -396,7 +416,7 @@
       statusEl.textContent = 'Speaking';
       speaking = true;
       try {
-        await TextToSpeech.speak({ text: text, lang: 'en-US', rate: 1.0, pitch: 1.0, volume: 1.0 });
+        await ttsSay(text);
       } catch (err) {
         speaking = false;
         statusEl.textContent = 'TTS error: ' + err.message;
@@ -431,7 +451,7 @@
       const ok = await playClip(key);
       if (!ok) {
         try {
-          await TextToSpeech.speak({ text: phrase, lang: 'en-US', rate: 1.0, pitch: 1.0, volume: 1.0 });
+          await ttsSay(phrase);
         } catch (err) {
           speaking = false;
           statusEl.textContent = 'TTS error: ' + err.message;
