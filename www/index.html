@@ -84,6 +84,21 @@
   @keyframes eclipse { from { transform:translateX(-230px); } to { transform:translateX(0); } }
   @keyframes corona { 0% { opacity:0; transform:scale(0.6); } 100% { opacity:1; transform:scale(1.15); } }
   @keyframes name { to { opacity:1; } }
+  #send-btn { position:relative; }
+  #send-btn.charging { animation:charge .75s ease-in forwards; }
+  #send-btn.charging::after { content:''; position:absolute; inset:-3px; border-radius:inherit; border:2px solid #c9a2ff; opacity:0; pointer-events:none; animation:release .3s ease-out .5s forwards; }
+  @keyframes charge {
+    0% { background:#16281f; box-shadow:0 0 0 0 rgba(168,85,247,0); transform:scale(1); }
+    65% { background:#7b2ff7; box-shadow:0 0 20px 7px rgba(168,85,247,0.9), inset 0 0 14px #fff; transform:scale(0.9); }
+    75% { background:#c9a2ff; box-shadow:0 0 28px 11px rgba(201,162,255,0.95); transform:scale(1.12); }
+    100% { background:#16281f; box-shadow:0 0 0 0 rgba(168,85,247,0); transform:scale(1); }
+  }
+  @keyframes release { 0% { opacity:1; transform:scale(1); } 100% { opacity:0; transform:scale(2); } }
+  #backup-panel { position:fixed; inset:0; z-index:10; display:none; align-items:center; justify-content:center; padding:24px; background:rgba(1,4,2,0.94); }
+  #backup-box { width:100%; max-width:420px; display:flex; flex-direction:column; gap:12px; color:#e8f2ec; }
+  #backup-text { width:100%; box-sizing:border-box; height:180px; background:#0a1510; color:#e8f2ec; border:1px solid #3fae74; border-radius:12px; padding:10px; font-size:0.8rem; }
+  #backup-note { font-size:0.85rem; color:#9dbdac; line-height:1.4; }
+  #backup-box button { border:none; border-radius:999px; padding:10px 18px; background:#16281f; color:#e8f2ec; margin-right:8px; }
 </style>
 </head>
 <body>
@@ -683,6 +698,79 @@
     function saveList(key, v) {
       try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; }
     }
+    // ---------- Backup and restore ----------
+    // The Gemini key is deliberately left out.
+    const BACKUP_KEYS = ['ivy_notes', 'ivy_city', 'ivy_sessions', 'ivy_daily', 'ivy_active_block', 'ivy_target', 'ivy_block_minutes', 'ivy_study_plan'];
+
+    function makeBackup() {
+      const data = {};
+      BACKUP_KEYS.forEach(function (k) {
+        const v = localStorage.getItem(k);
+        if (v !== null) data[k] = v;
+      });
+      return JSON.stringify({ app: 'ivy', v: 1, data: data });
+    }
+
+    async function restoreBackup(text) {
+      const parsed = JSON.parse(text.trim());
+      if (!parsed || parsed.app !== 'ivy' || !parsed.data) throw new Error('not a backup');
+      const found = BACKUP_KEYS.filter(function (k) { return typeof parsed.data[k] === 'string'; });
+      found.forEach(function (k) { JSON.parse(parsed.data[k]); });
+      if (!found.length) throw new Error('empty backup');
+      found.forEach(function (k) { localStorage.setItem(k, parsed.data[k]); });
+
+      // Uninstalling removes scheduled notifications, so set the repeating ones again.
+      let remindersOk = true;
+      const daily = getList(DAILY_STORE);
+      for (let i = 0; i < daily.length; i++) {
+        const d = daily[i];
+        if (!await notify(d.id, 'Daily reminder', d.task, { on: { hour: d.hour, minute: d.minute }, allowWhileIdle: true })) remindersOk = false;
+      }
+      if (getTarget().minutes) {
+        if (!await notify(REVIEW_NOTIF_ID, 'Weekly review', 'Open Ivy and say: weekly review.', { on: { weekday: 1, hour: 18, minute: 0 }, allowWhileIdle: true })) remindersOk = false;
+      }
+      return remindersOk;
+    }
+
+    function showBackupPanel(mode) {
+      let panel = document.getElementById('backup-panel');
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'backup-panel';
+        panel.innerHTML = '<div id="backup-box"><div id="backup-note"></div><textarea id="backup-text" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><div><button id="backup-go"></button><button id="backup-close">Close</button></div></div>';
+        document.body.appendChild(panel);
+      }
+      const note = panel.querySelector('#backup-note');
+      const box = panel.querySelector('#backup-text');
+      const go = panel.querySelector('#backup-go');
+      const saving = mode === 'backup';
+      note.textContent = saving
+        ? 'Copy this and keep it somewhere outside Ivy, such as a message to yourself. It holds your notes and study records, but not your Gemini key.'
+        : 'Paste your backup here. It replaces what Ivy currently holds.';
+      box.value = saving ? makeBackup() : '';
+      box.readOnly = saving;
+      go.textContent = saving ? 'Copy' : 'Restore';
+      go.onclick = async function () {
+        if (saving) {
+          let copied = false;
+          try { await navigator.clipboard.writeText(box.value); copied = true; }
+          catch (e) { box.focus(); box.select(); try { copied = document.execCommand('copy'); } catch (e2) {} }
+          note.textContent = copied ? 'Copied. Now paste it somewhere safe.' : 'Copying failed. Press and hold the text, choose Select all, then Copy.';
+          return;
+        }
+        try {
+          const ok = await restoreBackup(box.value);
+          panel.style.display = 'none';
+          const msg = ok ? 'Your data is restored.' : 'Your data is restored, but I could not set all your reminders. Check notification permission.';
+          addBubble('ivy', msg);
+        } catch (e) {
+          note.textContent = 'That is not a complete Ivy backup. Paste the whole text and try again.';
+        }
+      };
+      panel.querySelector('#backup-close').onclick = function () { panel.style.display = 'none'; };
+      panel.style.display = 'flex';
+    }
+
     // ---------- Study tracker ----------
     const ACTIVE_STORE = 'ivy_active_block';
     const TARGET_STORE = 'ivy_target';
@@ -915,6 +1003,13 @@
         return { type: 'stop' };
       }
 
+      if (/^(?:back ?up|export|save) (?:my |the )?data$/.test(lower)) {
+        return { type: 'backup' };
+      }
+      if (/^(?:restore|import) (?:my |the )?data$/.test(lower)) {
+        return { type: 'restore' };
+      }
+
       if (/^(?:make|create|build|draft) (?:me )?(?:a |my )?(?:new )?study (?:plan|timetable|schedule)$/.test(lower)) {
         return { type: 'plan_start' };
       }
@@ -1059,6 +1154,12 @@
     async function runCommand(cmd, rawText) {
       if (cmd.type === 'wake') {
         await sayClip('greeting');
+        return;
+      }
+
+      if (cmd.type === 'backup' || cmd.type === 'restore') {
+        showBackupPanel(cmd.type);
+        await speak(cmd.type === 'backup' ? 'Your backup is ready to copy.' : 'Paste your backup.');
         return;
       }
 
@@ -1439,9 +1540,16 @@
         working = false;
       }
     }
-    document.getElementById('send-btn').addEventListener('click', sendTyped);
+    const sendBtn = document.getElementById('send-btn');
+    function chargeSend() {
+      if (!textInput.value.trim() || working || listening) return;
+      sendBtn.classList.remove('charging');
+      void sendBtn.offsetWidth; // restarts the animation
+      sendBtn.classList.add('charging');
+    }
+    sendBtn.addEventListener('click', function () { chargeSend(); sendTyped(); });
     textInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') sendTyped();
+      if (e.key === 'Enter') { chargeSend(); sendTyped(); }
     });
 
     micButton.addEventListener('click', listen);
