@@ -99,6 +99,14 @@
   #backup-text { width:100%; box-sizing:border-box; height:180px; background:#0a1510; color:#e8f2ec; border:1px solid #3fae74; border-radius:12px; padding:10px; font-size:0.8rem; }
   #backup-note { font-size:0.85rem; color:#9dbdac; line-height:1.4; }
   #backup-box button { border:none; border-radius:999px; padding:10px 18px; background:#16281f; color:#e8f2ec; margin-right:8px; }
+  #text-input { resize:none; max-height:120px; padding:0; margin:0; line-height:1.4; overflow-y:auto; }
+  /* Blade slash: cuts across the Send button as the charge releases. */
+  #send-btn.charging::before { content:''; position:absolute; left:-18px; right:-18px; top:50%; height:4px; margin-top:-2px; border-radius:50%; background:linear-gradient(90deg,transparent,#ff3b6b 25%,#fff 55%,#c9a2ff 80%,transparent); filter:drop-shadow(0 0 6px #ff3b6b); pointer-events:none; opacity:0; animation:slash .35s ease-out .5s forwards; }
+  @keyframes slash {
+    0% { opacity:1; transform:rotate(-30deg) translateX(-40px) scaleX(0.1); }
+    50% { opacity:1; transform:rotate(-30deg) translateX(0) scaleX(1.25); }
+    100% { opacity:0; transform:rotate(-30deg) translateX(30px) scaleX(0.6); }
+  }
 </style>
 </head>
 <body>
@@ -147,7 +155,7 @@
   <footer>
     <span id="status-text">Tap to speak</span>
     <div id="input-bar">
-      <input id="text-input" type="text" enterkeyhint="send" autocomplete="off" placeholder="Type to Ivy">
+      <textarea id="text-input" rows="1" enterkeyhint="enter" autocomplete="off" placeholder="Type to Ivy"></textarea>
       <button id="send-btn">Send</button>
       <button id="mic-btn"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a7 7 0 0 1-14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
     </div>
@@ -1572,10 +1580,11 @@
       if (!text || working || listening) return;
       working = true;
       textInput.value = '';
+      fitInput();
       try {
         if (speaking) await stopSpeaking();
         addBubble('user', text);
-        const cmd = parseCommand(text);
+        const cmd = parseCommand(text.replace(/\s*\n\s*/g, ' '));
         if (cmd) await runCommand(cmd, text);
         else await askGemini(text);
       } catch (err) {
@@ -1592,9 +1601,12 @@
       sendBtn.classList.add('charging');
     }
     sendBtn.addEventListener('click', function () { chargeSend(); sendTyped(); });
-    textInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { chargeSend(); sendTyped(); }
-    });
+    // The keyboard's Enter key starts a new line; only the Send button sends.
+    function fitInput() {
+      textInput.style.height = 'auto';
+      textInput.style.height = textInput.scrollHeight + 'px';
+    }
+    textInput.addEventListener('input', fitInput);
 
     micButton.addEventListener('click', listen);
 
