@@ -503,7 +503,7 @@
       "Your replies are spoken aloud, so answer in one to three short plain sentences with no markdown, lists, emojis or symbols. " +
       "Never pretend to know something you do not know. If you are unsure, or the answer may have changed recently, say so plainly. " +
       "For maths or reasoning, give the short reasoning and not only the answer. " +
-      "On the phone you can only set timers, alarms, reminders and daily reminders, run a study tracker with weekly targets, report the current weather for a saved town, keep notes the user asks for, and open a few apps. Never claim to have done anything else on the phone. " +
+      "On the phone you can only set timers, alarms, reminders and daily reminders, run a study tracker with weekly targets, report the current weather for a saved town, keep notes the user asks for, and open a few apps. The app itself fetches the weather, so if a weather question reaches you, tell the user to say: what is the weather. Never claim to have done anything else on the phone. " +
       "The user is called Sensei. Use that title rarely, for greetings or problems, and not in ordinary answers.";
     let history = [];
 
@@ -641,9 +641,11 @@
     }
 
     async function geocode(name) {
-      const res = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(name) + '&count=1&language=en&format=json');
+      const res = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(name) + '&count=10&language=en&format=json');
       const data = await res.json();
-      const r = data && data.results && data.results[0];
+      // Prefer a match in Zambia over one elsewhere with the same name.
+      const list = (data && data.results) || [];
+      const r = list.find(function (x) { return x.country_code === 'ZM'; }) || list[0];
       if (!r) return null;
       return { name: r.name, country: r.country || '', lat: r.latitude, lon: r.longitude };
     }
@@ -927,6 +929,7 @@
 
     // True after Ivy has asked "For what time?"
     let awaitingAlarm = false;
+    let awaitingCity = null; // set while Ivy is waiting to hear your town
 
     // ---------- Study plan mode ----------
     const PLAN_STORE = 'ivy_study_plan';
@@ -999,6 +1002,7 @@
 
       if (/^(?:stop|cancel|be quiet|quiet|silence)[.!]?$/.test(lower)) {
         awaitingAlarm = false;
+        awaitingCity = null;
         planStep = -1;
         return { type: 'stop' };
       }
@@ -1025,6 +1029,21 @@
       const changeM = lower.match(/^(?:change|update|revise) (?:my |the )?study plan(?:[,:]| to| so(?: that)?)? (.+)$/);
       if (changeM) {
         return { type: 'plan_change', change: casedRest.slice(casedRest.length - changeM[1].length) };
+      }
+
+      if (awaitingCity) {
+        const waiting = awaitingCity;
+        awaitingCity = null;
+        if (/^(?:never ?mind|no|forget it)$/.test(lower)) return { type: 'stop' };
+        const otherCommand = /^(?:set|open|remind|remember|start|begin|show|what|how|who|why|when|where|tell|is|are|can|make|back|restore|play|add|delete|forget)\b/.test(lower);
+        if (!otherCommand && lower.split(/\s+/).length <= 12) {
+          const town = casedRest
+            .replace(/^.*\buse\s+/i, '')
+            .replace(/^(?:(?:my |the )?(?:saved )?(?:town|city)(?: name)? is |it is |it's |i am in |i'm in |in )/i, '')
+            .replace(/\s+is my (?:saved )?(?:town|city)(?: name)?.*$/i, '')
+            .trim();
+          if (town) return { type: 'town_answer', city: town, rain: waiting.rain };
+        }
       }
 
       if (awaitingAlarm) {
@@ -1087,7 +1106,7 @@
         return { type: 'daily_cancel' };
       }
 
-      const cityM = lower.match(/^set (?:my )?(?:city|town|location)(?: to)? (.+)$/);
+      const cityM = lower.match(/^(?:set (?:my )?(?:city|town|location)(?: to| as)?|my (?:saved )?(?:city|town)(?: name)? is) (.+)$/);
       if (cityM) {
         return { type: 'setcity', city: casedRest.slice(casedRest.length - cityM[1].length) };
       }
@@ -1098,6 +1117,11 @@
       if (wxM) return { type: 'weather', rain: false, place: wxM[1] || '' };
       const hotM = lower.match(/^how (?:hot|cold|warm) is it(?: (?:outside|now|right now))?(?: in (.+))?$/);
       if (hotM) return { type: 'weather', rain: false, place: hotM[1] || '' };
+      // Looser wording, such as "check the weather for me" or "will it rain today".
+      if (/^(?:(?:what|how|tell|check|show|give|get|and|can you|could you)\b.*\bweather\b|weather\b|will it rain\b)/.test(lower) && lower.split(/\s+/).length <= 10) {
+        const inM = lower.match(/\b(?:in|for|at) (?!me\b|today\b|tonight\b|tomorrow\b|now\b)([a-z' -]+?)(?: (?:today|now|right now|tomorrow|tonight))?$/);
+        return { type: 'weather', rain: /\brain/.test(lower), place: inM ? inM[1] : '', later: /\b(?:will|tomorrow|tonight|next|week)\b/.test(lower) };
+      }
 
       const mem = lower.match(/^remember (?:that )?(.+)$/);
       if (mem) {
@@ -1279,7 +1303,26 @@
         return;
       }
 
+      if (cmd.type === 'town_answer') {
+        try {
+          const p = await geocode(cmd.city);
+          if (!p) {
+            awaitingCity = { rain: cmd.rain };
+            await speak('I could not find ' + cmd.city + '. Tell me a larger town nearby.');
+            return;
+          }
+          saveCity(p);
+          await reportWeather(p, cmd.rain);
+        } catch (err) {
+          await sayClip('error', 'Weather problem: ' + err.message);
+        }
+        return;
+      }
+
       if (cmd.type === 'weather') {
+        if (cmd.later) {
+          await speak('I can only report the weather as it is now, not a forecast.');
+        }
         try {
           let place = null;
           const named = cmd.place && !/^(?:my|the|this)\b|\bhere\b/.test(cmd.place) ? cmd.place : '';
@@ -1292,7 +1335,8 @@
           } else {
             place = getCity();
             if (!place) {
-              await speak('Tell me your town first. Say: set my city to, and then the town name.');
+              awaitingCity = { rain: cmd.rain };
+              await speak('Which town are you in? I will remember it.');
               return;
             }
           }
