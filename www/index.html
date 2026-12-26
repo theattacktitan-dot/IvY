@@ -23,7 +23,7 @@
   .msg-row { display:flex; gap:10px; align-items:flex-start; max-width:88%; }
   .msg-row.user { align-self:flex-end; flex-direction:row-reverse; }
   .avatar { flex:none; width:26px; height:26px; border-radius:50%; margin-top:2px; background:linear-gradient(135deg,#2f9e6a,#7fd9a4); box-shadow:0 0 16px 2px rgba(63,174,116,0.5); }
-  .bubble { font-size:0.98rem; line-height:1.45; padding:10px 14px; border-radius:16px; }
+  .bubble { white-space:pre-wrap; font-size:0.98rem; line-height:1.45; padding:10px 14px; border-radius:16px; }
   .msg-row.ivy .bubble { background:transparent; padding:4px 0; color:#e8f2ec; }
   .msg-row.user .bubble { background:#0a1510; color:#e8f2ec; border-bottom-right-radius:4px; }
   footer { position:relative; z-index:2; padding:12px 14px 20px; }
@@ -50,6 +50,19 @@
   .key-row { display:flex; gap:10px; justify-content:flex-end; margin-top:14px; }
   .key-row button { border:none; border-radius:999px; padding:10px 18px; font-size:0.9rem; color:#e8f2ec; background:#16281f; }
   #key-save { background:linear-gradient(135deg,#2f9e6a,#7fd9a4); color:#010402; font-weight:600; }
+  /* Thorn Storm (listening) and Aura Tide (speaking) */
+  #mic-fx { position:absolute; z-index:3; width:0; height:0; pointer-events:none; }
+  #mic-fx i { position:absolute; opacity:0; }
+  #mic-fx .tip { left:-4px; top:-7px; width:8px; height:14px; background:#7df9ff; clip-path:polygon(50% 0,100% 100%,50% 75%,0 100%); }
+  #mic-fx .wave { left:-24px; top:-24px; width:48px; height:48px; border-radius:50%; border:2px solid #b47cff; }
+  #mic-fx.storm .tip { opacity:1; animation:orbit 1.4s linear infinite; }
+  #mic-fx.shot .tip { animation:shoot 0.6s ease-out forwards; }
+  #mic-fx.tide .wave { animation:tide 1.8s ease-out infinite; }
+  #mic-fx.tide .wave:nth-of-type(8) { animation-delay:0.6s; }
+  #mic-fx.tide .wave:nth-of-type(9) { animation-delay:1.2s; }
+  @keyframes orbit { from { transform:rotate(var(--a)) translateY(-34px) rotate(90deg); } to { transform:rotate(calc(var(--a) + 360deg)) translateY(-34px) rotate(90deg); } }
+  @keyframes shoot { 0% { opacity:1; transform:rotate(var(--a)) translateY(-34px); } 100% { opacity:0; transform:rotate(var(--a)) translateY(-95px); } }
+  @keyframes tide { 0% { opacity:0.9; transform:scale(1); } 100% { opacity:0; transform:scale(2); } }
 </style>
 </head>
 <body>
@@ -62,9 +75,9 @@
         <stop offset="100%" stop-color="#c8f7dd"/>
       </linearGradient>
       <radialGradient id="tipGlowGrad">
-        <stop offset="0%" stop-color="#d8fbe6" stop-opacity="0.9"/>
-        <stop offset="60%" stop-color="#7fd9a4" stop-opacity="0.4"/>
-        <stop offset="100%" stop-color="#7fd9a4" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#e6fdff" stop-opacity="1"/>
+        <stop offset="45%" stop-color="#38d9ff" stop-opacity="0.6"/>
+        <stop offset="100%" stop-color="#7b2ff7" stop-opacity="0"/>
       </radialGradient>
       <filter id="vineGlow" x="-50%" y="-50%" width="200%" height="200%">
         <feGaussianBlur stdDeviation="2.2" result="blur"/>
@@ -145,7 +158,7 @@
       const poly = document.createElementNS(NS, 'polygon');
       poly.setAttribute('class', 'thorn-tip');
       poly.setAttribute('points', `${apex.x},${apex.y} ${baseL.x},${baseL.y} ${baseR.x},${baseR.y}`);
-      poly.setAttribute('fill', 'url(#vineGrad)');
+      poly.setAttribute('fill', '#7df9ff');
       poly.setAttribute('filter', 'url(#vineGlow)');
       svg.appendChild(poly);
       return { el: poly, apex };
@@ -214,7 +227,7 @@
         path.style.strokeDashoffset = Math.max(0, offset);
 
         if (isGrown !== wasGrown) {
-          g.querySelectorAll('.leaf-bud, .thorn-tip').forEach(el => el.style.opacity = isGrown ? 0.6 : 0);
+          g.querySelectorAll('.leaf-bud, .thorn-tip').forEach(el => el.style.opacity = isGrown ? (el.classList.contains('thorn-tip') ? 1 : 0.6) : 0);
           glow.classList.toggle('active', isGrown);
           glow.style.opacity = isGrown ? '' : 0;
           wasGrown = isGrown;
@@ -283,7 +296,7 @@
         const offset = L * Math.max(0, 1 - t/dur);
         path.style.strokeDashoffset = offset;
         if (offset === 0) {
-          thorn.el.style.opacity = 0.7;
+          thorn.el.style.opacity = 1;
           glow.classList.add('active');
         }
         if (t < dur*1.6) burstFrame = requestAnimationFrame(frame);
@@ -336,20 +349,20 @@
       permission: 'permission.mp3'
     };
     const VOICE_TEXT = {
-      greeting: 'Yes, Master Sambo?',
+      greeting: 'Yes, Sensei?',
       alarm_set: 'On it... And set.',
       timer_set: 'On it. Counting down.',
       reminder_set: "Got it. I won't let you forget.",
-      app_opened: 'Anything else, Master Sambo?',
-      unknown_app: 'Apologies, but I have no authority over that app, Master Sambo.',
-      error: "Master Sambo, I couldn't complete that action.",
+      app_opened: 'Anything else, Sensei?',
+      unknown_app: 'Apologies, but I have no authority over that app, Sensei.',
+      error: "Sensei, I couldn't complete that action.",
       not_understood: 'Hmm... say that again?',
       nothing_heard: "I didn't catch that.",
       permission: 'I need permission for that.'
     };
 
     const REMINDER_CHANNEL_ID = 'ivy_reminders';
-    let notifCounter = 1000;
+    let notifCounter = 10000 + (Math.floor(Date.now() / 1000) % 1000000);
     let channelReady = false;
     let listening = false;
 
@@ -470,8 +483,8 @@
       "Your replies are spoken aloud, so answer in one to three short plain sentences with no markdown, lists, emojis or symbols. " +
       "Never pretend to know something you do not know. If you are unsure, or the answer may have changed recently, say so plainly. " +
       "For maths or reasoning, give the short reasoning and not only the answer. " +
-      "On the phone you can only set timers, alarms, reminders and daily reminders, start study timers, report the current weather for a saved town, keep notes the user asks for, and open a few apps. Never claim to have done anything else on the phone. " +
-      "The user is called Master Sambo. Use that title rarely, for greetings or problems, and not in ordinary answers.";
+      "On the phone you can only set timers, alarms, reminders and daily reminders, run a study tracker with weekly targets, report the current weather for a saved town, keep notes the user asks for, and open a few apps. Never claim to have done anything else on the phone. " +
+      "The user is called Sensei. Use that title rarely, for greetings or problems, and not in ordinary answers.";
     let history = [];
 
     // Notes the user asks Ivy to remember. Stored only on this phone, and sent to Gemini with each question.
@@ -594,7 +607,7 @@
         await speak(reply);
       } catch (err) {
         history.pop();
-        await speak('I need the internet for that, Master Sambo.');
+        await speak('I need the internet for that, Sensei.');
       }
     }
 
@@ -665,11 +678,83 @@
     function saveList(key, v) {
       try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; }
     }
-    function logSession(minutes) {
-      const list = getList(SESSIONS_STORE);
-      list.push({ t: Date.now(), minutes: minutes });
-      saveList(SESSIONS_STORE, list.slice(-500));
+    // ---------- Study tracker ----------
+    const ACTIVE_STORE = 'ivy_active_block';
+    const TARGET_STORE = 'ivy_target';
+    const BLOCK_STORE = 'ivy_block_minutes';
+    const END_NOTIF_ID = 8000;
+    const REVIEW_NOTIF_ID = 8001;
+
+    function readJson(key) {
+      try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
     }
+    function blockMinutes() { return readJson(BLOCK_STORE) || 45; }
+    function weekStart(weeksBack) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * (weeksBack || 0));
+      return d;
+    }
+    // A locked target only changes from the following Monday.
+    function getTarget() {
+      const t = readJson(TARGET_STORE) || { minutes: 0, locked: false };
+      if (t.next && Date.now() >= t.next.from) {
+        const applied = { minutes: t.next.minutes, locked: t.next.locked };
+        saveList(TARGET_STORE, applied);
+        return applied;
+      }
+      return t;
+    }
+    function changeTarget(minutes, locked) {
+      const t = getTarget();
+      if (t.locked) {
+        const monday = weekStart(-1).getTime();
+        saveList(TARGET_STORE, { minutes: t.minutes, locked: true, next: { minutes: minutes, locked: locked, from: monday } });
+        return false;
+      }
+      saveList(TARGET_STORE, { minutes: minutes, locked: locked });
+      return true;
+    }
+    function timeWords(mins) {
+      const h = Math.floor(mins / 60), m = mins % 60;
+      const parts = [];
+      if (h) parts.push(h + (h === 1 ? ' hour' : ' hours'));
+      if (m || !h) parts.push(m + (m === 1 ? ' minute' : ' minutes'));
+      return parts.join(' and ');
+    }
+    function weekSummary(weeksBack) {
+      const from = weekStart(weeksBack).getTime();
+      const to = weekStart(weeksBack - 1).getTime();
+      const list = getList(SESSIONS_STORE).filter(function (x) { return x.t >= from && x.t < to && 'done' in x; });
+      return {
+        done: list.filter(function (x) { return x.done; }).length,
+        missed: list.filter(function (x) { return !x.done; }).length,
+        minutes: list.reduce(function (a, x) { return a + x.minutes; }, 0)
+      };
+    }
+    // The block that has started and has not yet been answered for.
+    function activeBlock() { return readJson(ACTIVE_STORE); }
+    function blockEnded(b) { return Date.now() >= b.t + b.minutes * 60000; }
+    function finishBlock(done, minutes) {
+      const b = activeBlock();
+      if (!b) return;
+      const list = getList(SESSIONS_STORE);
+      list.push({ t: b.t, minutes: minutes, planned: b.minutes, done: done });
+      saveList(SESSIONS_STORE, list.slice(-500));
+      try { localStorage.removeItem(ACTIVE_STORE); } catch (e) {}
+      LocalNotifications.cancel({ notifications: [{ id: END_NOTIF_ID }] }).catch(function () {});
+    }
+    async function notify(id, title, body, schedule) {
+      try {
+        await ensureReminderChannel();
+        let perm = await LocalNotifications.checkPermissions();
+        if (perm.display !== 'granted') perm = await LocalNotifications.requestPermissions();
+        if (perm.display !== 'granted') return false;
+        await LocalNotifications.schedule({ notifications: [{ id: id, title: title, body: body, channelId: REMINDER_CHANNEL_ID, schedule: schedule }] });
+        return true;
+      } catch (e) { return false; }
+    }
+
     function clockLabel(time) {
       return new Date(0, 0, 0, time.hour, time.minute).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     }
@@ -750,6 +835,62 @@
     // True after Ivy has asked "For what time?"
     let awaitingAlarm = false;
 
+    // ---------- Study plan mode ----------
+    const PLAN_STORE = 'ivy_study_plan';
+    const PLAN_QUESTIONS = [
+      'Let us build your study plan. Which courses are you taking?',
+      'Thank you. What is your class timetable? Give the days and times as best you can.',
+      'Which courses or topics do you find hardest?',
+      'Lastly, when are you free to study, and is there anything I should keep clear, such as worship, rest or travel?'
+    ];
+    const PLAN_PROMPT = "You are Ivy, a warm, calm study mentor writing to your user, Sensei. " +
+      "Write in natural, human language, as a thoughtful tutor would, and briefly explain why the plan is arranged as it is. " +
+      "Give a realistic weekly plan, day by day, with start times and block lengths, breaks, at least one lighter day, more time for the hardest courses, and short review sessions. " +
+      "Use only the courses, times and commitments the user gave. Never invent a course, class time or exam date. If something is missing or unclear, say so and state any assumption. " +
+      "If the weekly target does not fit the free time, say so honestly. End with one or two questions that would improve the plan. " +
+      "Plain text with line breaks only, no markdown symbols or tables. Keep it under 350 words.";
+    let planStep = -1;
+    let planAnswers = [];
+
+    async function makePlan(change) {
+      const key = getKey();
+      if (!key) { await speak('I need your Gemini key first. Say: change key, then try again.'); return; }
+      const old = readJson(PLAN_STORE);
+      let request = change
+        ? 'Here is my current plan:\n' + old + '\n\nRevise it as follows: ' + change
+        : PLAN_QUESTIONS.map(function (q, i) { return q + '\nAnswer: ' + planAnswers[i]; }).join('\n');
+      const target = getTarget().minutes;
+      request += '\nPreferred block length: ' + blockMinutes() + ' minutes.' + (target ? ' Weekly study target: ' + timeWords(target) + '.' : '');
+      statusEl.textContent = 'Thinking';
+      try {
+        const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(key);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: PLAN_PROMPT }] },
+            contents: [{ role: 'user', parts: [{ text: request }] }],
+            generationConfig: { maxOutputTokens: 4000 }
+          })
+        });
+        const data = await res.json().catch(function () { return {}; });
+        const c = data.candidates && data.candidates[0];
+        const parts = (c && c.content && c.content.parts) || [];
+        const plan = parts.map(function (p) { return p.text || ''; }).join('').replace(/[*#`]+/g, '').trim();
+        if (!res.ok || !plan) {
+          await speak('I could not make the plan just now. Say: try the plan again.');
+          return;
+        }
+        saveList(PLAN_STORE, plan);
+        addBubble('ivy', plan);
+        const shown = chatEl.lastElementChild;
+        await speak('Your study plan is ready, Sensei. Please read it through and check the times.');
+        if (shown && shown.scrollIntoView) shown.scrollIntoView();
+      } catch (err) {
+        await speak('I need the internet to make the plan. Say: try the plan again, once you are connected.');
+      }
+    }
+
     function parseCommand(text) {
       let lower = text.toLowerCase().trim().replace(/[?.!\s]+$/, '');
       // Accept "Ivy, open YouTube" and "Hey Ivy, ..." by removing the name at the start.
@@ -765,7 +906,25 @@
 
       if (/^(?:stop|cancel|be quiet|quiet|silence)[.!]?$/.test(lower)) {
         awaitingAlarm = false;
+        planStep = -1;
         return { type: 'stop' };
+      }
+
+      if (/^(?:make|create|build|draft) (?:me )?(?:a |my )?(?:new )?study (?:plan|timetable|schedule)$/.test(lower)) {
+        return { type: 'plan_start' };
+      }
+      if (planStep >= 0) {
+        return { type: 'plan_answer', answer: casedRest };
+      }
+      if (/^(?:show|read|open) (?:me )?(?:my |the )?study plan$/.test(lower)) {
+        return { type: 'plan_show' };
+      }
+      if (/^try (?:the |my )?(?:study )?plan again$/.test(lower)) {
+        return { type: 'plan_retry' };
+      }
+      const changeM = lower.match(/^(?:change|update|revise) (?:my |the )?study plan(?:[,:]| to| so(?: that)?)? (.+)$/);
+      if (changeM) {
+        return { type: 'plan_change', change: casedRest.slice(casedRest.length - changeM[1].length) };
       }
 
       if (awaitingAlarm) {
@@ -777,21 +936,41 @@
         return { type: 'alarm_ask' };
       }
 
+      const running = activeBlock();
+      if (running) {
+        const part = lower.match(/^no\b.*?(\d+)\s*(?:minutes?|mins?)$/);
+        if (blockEnded(running)) {
+          if (/^(?:yes|yes i did|i did|i finished|done)$/.test(lower)) return { type: 'study_answer', done: true, minutes: running.minutes };
+          if (part) return { type: 'study_answer', done: false, minutes: Math.min(parseInt(part[1], 10), running.minutes) };
+          if (/^(?:no|no i did not|no i didn't|i didn't|i did not)$/.test(lower)) return { type: 'study_answer', done: false, minutes: 0 };
+        }
+        if (/^(?:stop|end|cancel|quit) (?:the |my )?study(?:ing)?(?: session| block)?$/.test(lower)) return { type: 'study_quit' };
+      }
+
       const sessionStart = lower.match(/^(?:start|begin) (?:a |my )?study(?:ing)?(?: session| block| time)?(?: for (\d+)\s*(hours?|hrs?|minutes?|mins?))?$/);
       if (sessionStart) {
-        let minutes = 45;
+        let minutes = blockMinutes();
         if (sessionStart[1]) {
           minutes = parseInt(sessionStart[1], 10);
           if (/^h/.test(sessionStart[2])) minutes *= 60;
         }
-        minutes = Math.min(Math.max(minutes, 1), 600);
-        return { type: 'study_start', minutes: minutes };
+        return { type: 'study_start', minutes: Math.min(Math.max(minutes, 1), 600) };
       }
 
       const sessionCount = lower.match(/^how many study sessions(?: have i (?:done|had|started))?(?: (today|this week))?$/);
       if (sessionCount) {
         return { type: 'study_count', range: sessionCount[1] === 'this week' ? 'week' : 'today' };
       }
+
+      const targetM = lower.match(/^set (?:my )?weekly (?:study )?(?:target|goal) (?:to )?(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)$/);
+      if (targetM) return { type: 'target_set', minutes: Math.round(parseFloat(targetM[1]) * 60) };
+      const blockM = lower.match(/^set (?:my )?(?:study )?block (?:length )?(?:to )?(\d+)\s*(?:minutes?|mins?)$/);
+      if (blockM) return { type: 'block_set', minutes: Math.min(Math.max(parseInt(blockM[1], 10), 1), 600) };
+      const lockM = lower.match(/^(lock|unlock) (?:my )?(?:weekly )?(?:study )?(?:target|goal)$/);
+      if (lockM) return { type: 'target_lock', locked: lockM[1] === 'lock' };
+      if (/^how am i doing(?: this week)?$/.test(lower)) return { type: 'week_report', back: 0 };
+      if (/^(?:weekly review|review (?:my|this) week)$/.test(lower)) return { type: 'week_report', back: 0 };
+      if (/^(?:last week(?:'s)? review|review last week|how did i do last week)$/.test(lower)) return { type: 'week_report', back: 1 };
 
       const dailyA = lower.match(/^remind me (?:every ?day|daily) (?:at )?(.+?) to (.+)$/);
       if (dailyA) {
@@ -879,32 +1058,77 @@
       }
 
       if (cmd.type === 'study_start') {
+        const open = activeBlock();
+        if (open) {
+          await speak(blockEnded(open) ? 'First tell me: did you finish your last block? Say yes or no.' : 'A study block is already running.');
+          return;
+        }
         try {
-          await Alarm.createTimer({
-            duration: cmd.minutes * 60,
-            label: 'Ivy Study',
-            android: { skipUi: true }
-          });
-          logSession(cmd.minutes);
-          await sayClip('timer_set', 'Study session: ' + cmd.minutes + ' minutes.');
+          await Alarm.createTimer({ duration: cmd.minutes * 60, label: 'Ivy Study', android: { skipUi: true } });
         } catch (err) {
           await sayClip('error', 'Timer problem: ' + err.message);
+          return;
         }
+        const started = Date.now();
+        saveList(ACTIVE_STORE, { t: started, minutes: cmd.minutes });
+        await notify(END_NOTIF_ID, 'Study block over', 'Did you finish? Open Ivy.', { at: new Date(started + cmd.minutes * 60000), allowWhileIdle: true });
+        setTimeout(askIfFinished, cmd.minutes * 60000 + 1000);
+        await sayClip('timer_set', 'Study block: ' + timeWords(cmd.minutes) + '.');
+        return;
+      }
+
+      if (cmd.type === 'study_answer') {
+        finishBlock(cmd.done, cmd.minutes);
+        await speak(cmd.done ? 'Recorded as completed.' : 'Recorded as missed, with ' + timeWords(cmd.minutes) + ' studied.');
+        return;
+      }
+
+      if (cmd.type === 'study_quit') {
+        const b = activeBlock();
+        const studied = Math.min(b.minutes, Math.floor((Date.now() - b.t) / 60000));
+        finishBlock(false, studied);
+        await speak('Block ended early and recorded as missed, with ' + timeWords(studied) + ' studied. Please stop the timer in your Clock app.');
         return;
       }
 
       if (cmd.type === 'study_count') {
         const from = new Date();
         from.setHours(0, 0, 0, 0);
-        if (cmd.range === 'week') from.setDate(from.getDate() - ((from.getDay() + 6) % 7));
+        const start = cmd.range === 'week' ? weekStart(0).getTime() : from.getTime();
         const label = cmd.range === 'week' ? 'this week' : 'today';
-        const inRange = getList(SESSIONS_STORE).filter(function (x) { return x.t >= from.getTime(); });
-        if (!inRange.length) {
-          await speak('No study sessions logged ' + label + '.');
-        } else {
-          const mins = inRange.reduce(function (a, x) { return a + x.minutes; }, 0);
-          await speak(inRange.length + (inRange.length === 1 ? ' study session ' : ' study sessions ') + label + ', ' + mins + ' minutes in total. This counts sessions you started.');
-        }
+        const n = getList(SESSIONS_STORE).filter(function (x) { return x.t >= start && x.done; }).length;
+        await speak('You completed ' + n + (n === 1 ? ' study block ' : ' study blocks ') + label + '.');
+        return;
+      }
+
+      if (cmd.type === 'target_set') {
+        const now = changeTarget(cmd.minutes, getTarget().locked);
+        await notify(REVIEW_NOTIF_ID, 'Weekly review', 'Open Ivy and say: weekly review.', { on: { weekday: 1, hour: 18, minute: 0 }, allowWhileIdle: true });
+        await speak(now ? 'Weekly target set to ' + timeWords(cmd.minutes) + '.' : 'Your target is locked. The new target starts on Monday.');
+        return;
+      }
+
+      if (cmd.type === 'target_lock') {
+        const t = getTarget();
+        const wanted = t.next ? t.next.minutes : t.minutes;
+        if (!wanted) { await speak('Set a weekly target first.'); return; }
+        const now = changeTarget(wanted, cmd.locked);
+        await speak(now ? (cmd.locked ? 'Target locked.' : 'Target is not locked.') : (cmd.locked ? 'The target will stay locked.' : 'The target will unlock on Monday.'));
+        return;
+      }
+
+      if (cmd.type === 'block_set') {
+        saveList(BLOCK_STORE, cmd.minutes);
+        await speak('Study blocks are now ' + timeWords(cmd.minutes) + '.');
+        return;
+      }
+
+      if (cmd.type === 'week_report') {
+        const w = weekSummary(cmd.back);
+        const target = getTarget().minutes;
+        let msg = (cmd.back ? 'Last week: ' : 'This week: ') + timeWords(w.minutes) + ' studied. ' + w.done + ' completed and ' + w.missed + ' missed.';
+        if (!cmd.back && target) msg += w.minutes >= target ? ' You have met your target.' : ' ' + timeWords(target - w.minutes) + ' remaining.';
+        await speak(msg);
         return;
       }
 
@@ -1054,6 +1278,36 @@
         return;
       }
 
+      if (cmd.type === 'plan_start') {
+        planStep = 0;
+        planAnswers = [];
+        await speak(PLAN_QUESTIONS[0]);
+        return;
+      }
+      if (cmd.type === 'plan_answer') {
+        planAnswers[planStep] = cmd.answer;
+        planStep++;
+        if (planStep < PLAN_QUESTIONS.length) {
+          await speak(PLAN_QUESTIONS[planStep]);
+        } else {
+          planStep = -1;
+          await makePlan();
+        }
+        return;
+      }
+      if (cmd.type === 'plan_show' || cmd.type === 'plan_change') {
+        const plan = readJson(PLAN_STORE);
+        if (!plan) { await speak('You have no study plan yet. Say: make me a study plan.'); return; }
+        if (cmd.type === 'plan_show') addBubble('ivy', plan);
+        else await makePlan(cmd.change);
+        return;
+      }
+      if (cmd.type === 'plan_retry') {
+        if (planAnswers.length < PLAN_QUESTIONS.length) await speak('Say: make me a study plan, and we will begin.');
+        else await makePlan();
+        return;
+      }
+
       if (cmd.type === 'alarm_ask') {
         awaitingAlarm = true;
         await speak('For what time?');
@@ -1087,6 +1341,19 @@
 
       await askGemini(rawText);
     }
+
+    // Asks about a finished block, now or when the app is next opened.
+    async function askIfFinished() {
+      const b = activeBlock();
+      if (!b || !blockEnded(b) || speaking || listening) return;
+      await speak('Did you finish your study block? Say yes, no, or no, I did some number of minutes.');
+    }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) askIfFinished(); });
+    setTimeout(function () {
+      const b = activeBlock();
+      if (b && !blockEnded(b)) setTimeout(askIfFinished, b.t + b.minutes * 60000 - Date.now() + 1000);
+      askIfFinished();
+    }, 1500);
 
     async function listen() {
       // Tapping the mic while Ivy is talking silences her instead of starting a new recording.
@@ -1130,6 +1397,7 @@
           return;
         }
 
+        setFx('shot');
         addBubble('user', text);
         const cmd = parseCommand(text);
         if (cmd) {
@@ -1172,6 +1440,35 @@
     });
 
     micButton.addEventListener('click', listen);
+
+    // Thorn Storm and Aura Tide around the mic button.
+    const micFx = document.createElement('div');
+    micFx.id = 'mic-fx';
+    for (let i = 0; i < 9; i++) {
+      const part = document.createElement('i');
+      part.className = i < 6 ? 'tip' : 'wave';
+      if (i < 6) part.style.setProperty('--a', (i * 60) + 'deg');
+      micFx.appendChild(part);
+    }
+    document.body.appendChild(micFx);
+    let shotTimer = null;
+    function setFx(name) {
+      const r = micButton.getBoundingClientRect();
+      micFx.style.left = (r.left + r.width / 2) + 'px';
+      micFx.style.top = (r.top + r.height / 2) + 'px';
+      clearTimeout(shotTimer);
+      micFx.className = name;
+      if (name === 'shot') shotTimer = setTimeout(function () { setFx(statusEl.textContent === 'Speaking' ? 'tide' : ''); }, 600);
+    }
+    window.addEventListener('resize', function () { if (micFx.className) setFx(micFx.className); });
+    new MutationObserver(function () {
+      if (micButton.classList.contains('listening')) setFx('storm');
+      else if (micFx.className === 'storm') setFx('');
+    }).observe(micButton, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(function () {
+      if (statusEl.textContent === 'Speaking') { if (micFx.className !== 'shot') setFx('tide'); }
+      else if (micFx.className === 'tide') setFx('');
+    }).observe(statusEl, { childList: true });
 
     // Show a stop square on the mic button while Ivy is speaking.
     const micIcon = micButton.innerHTML;
