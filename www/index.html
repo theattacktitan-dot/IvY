@@ -50,23 +50,62 @@
   .key-row { display:flex; gap:10px; justify-content:flex-end; margin-top:14px; }
   .key-row button { border:none; border-radius:999px; padding:10px 18px; font-size:0.9rem; color:#e8f2ec; background:#16281f; }
   #key-save { background:linear-gradient(135deg,#2f9e6a,#7fd9a4); color:#010402; font-weight:600; }
-  /* Thorn Storm (listening) and Aura Tide (speaking) */
+  /* Shock rings (listening) and Aura Tide (speaking) */
   #mic-fx { position:absolute; z-index:3; width:0; height:0; pointer-events:none; }
   #mic-fx i { position:absolute; opacity:0; }
   #mic-fx .tip { left:-4px; top:-7px; width:8px; height:14px; background:#7df9ff; clip-path:polygon(50% 0,100% 100%,50% 75%,0 100%); }
   #mic-fx .wave { left:-24px; top:-24px; width:48px; height:48px; border-radius:50%; border:2px solid #b47cff; }
-  #mic-fx.storm .tip { opacity:1; animation:orbit 1.4s linear infinite; }
-  #mic-fx.shot .tip { animation:shoot 0.6s ease-out forwards; }
+  #mic-fx.storm .wave { border-color:#b47cff; box-shadow:0 0 8px #e11d48; animation:shock 1.2s ease-out infinite; }
+  #mic-fx.storm .wave:nth-of-type(8) { animation-delay:0.4s; }
+  #mic-fx.storm .wave:nth-of-type(9) { animation-delay:0.8s; }
+  @keyframes shock { 0% { opacity:1; transform:scale(0.8); } 100% { opacity:0; transform:scale(2.6); } }
   #mic-fx.tide .wave { animation:tide 1.8s ease-out infinite; }
   #mic-fx.tide .wave:nth-of-type(8) { animation-delay:0.6s; }
   #mic-fx.tide .wave:nth-of-type(9) { animation-delay:1.2s; }
-  @keyframes orbit { from { transform:rotate(var(--a)) translateY(-34px) rotate(90deg); } to { transform:rotate(calc(var(--a) + 360deg)) translateY(-34px) rotate(90deg); } }
-  @keyframes shoot { 0% { opacity:1; transform:rotate(var(--a)) translateY(-34px); } 100% { opacity:0; transform:rotate(var(--a)) translateY(-95px); } }
   @keyframes tide { 0% { opacity:0.9; transform:scale(1); } 100% { opacity:0; transform:scale(2); } }
+  /* Central orb */
+  #orb { position:absolute; z-index:1; left:50%; top:46%; width:min(55vw,220px); aspect-ratio:1; translate:-50% -50%; border-radius:50%; overflow:hidden; pointer-events:none;
+    background:radial-gradient(circle at 45% 40%,#ffe9a8 0%,#ffc2a1 24%,#f08bc4 44%,#a347e0 64%,#4a148c 100%);
+    box-shadow:0 0 40px 14px rgba(214,60,200,0.45), 0 0 90px 30px rgba(74,20,140,0.35); animation:breathe 5s ease-in-out infinite; transition:opacity 0.6s; }
+  #orb svg { display:block; width:100%; height:100%; }
+  body:has(.msg-row.user) #orb { opacity:0.3; }
+  body:has(#mic-btn.listening) #orb { opacity:0.8; animation-duration:1.3s; }
+  body[data-fx="tide"] #orb { opacity:0.55; animation-duration:0.9s; }
+  @keyframes breathe { 0%,100% { transform:scale(0.95); } 50% { transform:scale(1.05); } }
+  .bubble { text-shadow:0 1px 4px #010402, 0 0 8px #010402; }
+
+  /* Awakening */
+  #awaken { position:fixed; inset:0; z-index:20; background:#010402; overflow:hidden; transition:opacity 0.45s; }
+  #awaken.gone { opacity:0; pointer-events:none; }
+  #awaken svg { width:100%; height:100%; }
+  #awaken .corona { opacity:0; transform-origin:200px 400px; animation:corona 1.3s 0.9s ease-out forwards; }
+  #awaken .moon { animation:eclipse 1.3s 0.1s ease-in-out both; }
+  #awaken text { opacity:0; fill:#f1eaff; font:64px Georgia,serif; letter-spacing:6px; animation:name 0.8s 1.35s ease-out forwards; }
+  @keyframes eclipse { from { transform:translateX(-230px); } to { transform:translateX(0); } }
+  @keyframes corona { 0% { opacity:0; transform:scale(0.6); } 100% { opacity:1; transform:scale(1.15); } }
+  @keyframes name { to { opacity:1; } }
 </style>
 </head>
 <body>
+  <div id="awaken" aria-hidden="true">
+    <svg viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice">
+      <defs><radialGradient id="corona"><stop offset="45%" stop-color="#e11d48" stop-opacity="0.9"/><stop offset="68%" stop-color="#7b2ff7" stop-opacity="0.55"/><stop offset="100%" stop-color="#2a0a5e" stop-opacity="0"/></radialGradient></defs>
+      <circle class="corona" cx="200" cy="400" r="190" fill="url(#corona)"/>
+      <circle cx="200" cy="400" r="100" fill="#c9a2ff"/>
+      <circle class="moon" cx="200" cy="400" r="98" fill="#0b0314"/>
+      <text x="203" y="422" text-anchor="middle">IvY</text>
+    </svg>
+  </div>
   <div id="float-layer"></div>
+  <div id="orb"><svg viewBox="0 0 200 200" aria-hidden="true">
+    <g fill="none" stroke="#1a0830" stroke-linecap="round">
+      <path stroke-width="10" d="M206 176C178 164 168 140 160 118"/>
+      <path stroke-width="6.5" d="M160 118C154 96 160 76 144 54"/>
+      <path stroke-width="5" d="M164 134C142 130 132 112 112 110M156 98C174 86 176 66 196 56"/>
+      <path stroke-width="3.5" d="M144 54C132 46 134 32 122 24M148 62C160 50 156 36 166 24M172 156C150 160 140 150 122 156"/>
+      <path stroke-width="2" d="M132 114C130 100 138 92 132 80M112 110L96 100M112 110L104 124M134 39L148 28M122 24L108 24M176 74L192 82M138 154L128 170"/>
+    </g>
+  </svg></div>
   <svg id="vine-ambient" width="100%" height="100%">
     <defs>
       <linearGradient id="vineGrad" x1="0%" y1="100%" x2="0%" y2="0%">
@@ -247,7 +286,17 @@
       { x: W*0.90, h: H*0.36, w: 1,  d: 5.2 },
       { x: W*0.96, h: H*0.16, w: -1, d: 9.0 }
     ];
-    vineConfigs.forEach(c => growAmbientVine(c.x, c.h, c.w, c.d));
+    // Background vines are switched off.
+
+    // Awakening: plays once on opening, tap to skip.
+    const awaken = document.getElementById('awaken');
+    function endAwakening() {
+      awaken.classList.add('gone');
+      setTimeout(function () { awaken.remove(); }, 500);
+    }
+    awaken.addEventListener('click', endAwakening, { once: true });
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) awaken.remove();
+    else setTimeout(endAwakening, 2400);
 
     const burstSvg = document.getElementById('vine-burst');
     const micBtn = document.getElementById('mic-btn');
@@ -258,51 +307,7 @@
       cancelAnimationFrame(burstFrame);
     }
 
-    function shootVine() {
-      stopVine();
-      const rect = micBtn.getBoundingClientRect();
-      const rootX = rect.left + rect.width/2;
-      const rootY = rect.top;
-      const height = 90 + Math.random()*40;
-
-      const g = document.createElementNS(NS, 'g');
-      g.setAttribute('transform', `translate(0, ${rootY})`);
-      burstSvg.appendChild(g);
-
-      const dir = rootX < W/2 ? 1 : -1;
-      const w = height*0.35*dir;
-      const d = `M${rootX} 0 C ${rootX+w*0.4} ${-height*0.4}, ${rootX+w*0.8} ${-height*0.75}, ${rootX+w} ${-height}`;
-      const path = document.createElementNS(NS, 'path');
-      path.setAttribute('d', d);
-      path.setAttribute('fill', 'none');
-      path.setAttribute('stroke', 'url(#vineGrad)');
-      path.setAttribute('stroke-width', 2.8);
-      path.setAttribute('stroke-linecap', 'round');
-      path.setAttribute('filter', 'url(#vineGlow)');
-      g.appendChild(path);
-
-      const L = path.getTotalLength();
-      path.style.strokeDasharray = L;
-      path.style.strokeDashoffset = L;
-
-      const thorn = addThornTip(g, path, L);
-      const glow = addTipGlow(g, thorn.apex.x, thorn.apex.y, 12);
-
-      const dur = 0.7;
-      let start = null;
-      function frame(ts) {
-        if (!start) start = ts;
-        const t = (ts-start)/1000;
-        const offset = L * Math.max(0, 1 - t/dur);
-        path.style.strokeDashoffset = offset;
-        if (offset === 0) {
-          thorn.el.style.opacity = 1;
-          glow.classList.add('active');
-        }
-        if (t < dur*1.6) burstFrame = requestAnimationFrame(frame);
-      }
-      burstFrame = requestAnimationFrame(frame);
-    }
+    function shootVine() {} // vines removed; shock rings show listening
   </script>
 
   <!-- SCRIPT 2: Ivy's brain (restored from the working version) -->
@@ -1441,7 +1446,7 @@
 
     micButton.addEventListener('click', listen);
 
-    // Thorn Storm and Aura Tide around the mic button.
+    // Shock rings and Aura Tide around the mic button.
     const micFx = document.createElement('div');
     micFx.id = 'mic-fx';
     for (let i = 0; i < 9; i++) {
@@ -1458,6 +1463,7 @@
       micFx.style.top = (r.top + r.height / 2) + 'px';
       clearTimeout(shotTimer);
       micFx.className = name;
+      document.body.dataset.fx = name;
       if (name === 'shot') shotTimer = setTimeout(function () { setFx(statusEl.textContent === 'Speaking' ? 'tide' : ''); }, 600);
     }
     window.addEventListener('resize', function () { if (micFx.className) setFx(micFx.className); });
