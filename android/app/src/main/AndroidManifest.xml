@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-<queries>
-        <package android:name="com.google.android.youtube" />
-        <package android:name="com.whatsapp" />
-        <package android:name="org.telegram.messenger" />
-        <package android:name="com.instagram.android" />
-        <package android:name="com.facebook.katana" />
-        <package android:name="com.spotify.music" />
-        <package android:name="com.google.android.gm" />
-        <package android:name="com.android.chrome" />
-        <package android:name="com.google.android.apps.maps" />
-        <package android:name="com.android.vending" />
-    </queries>
+         <queries>
+    <package android:name="com.google.android.youtube" />
+    <package android:name="com.whatsapp" />
+    <package android:name="org.telegram.messenger" />
+    <package android:name="com.instagram.android" />
+    <package android:name="com.facebook.katana" />
+    <package android:name="com.spotify.music" />
+    <package android:name="com.google.android.gm" />
+    <package android:name="com.android.chrome" />
+    <package android:name="com.google.android.apps.maps" />
+    <package android:name="com.android.vending" />
+    <package android:name="org.jw.jwlibrary.mobile" />
+    <package android:name="com.android.camera" />
+    <package android:name="com.android.settings" />
+    <package android:name="com.google.android.calculator" />
+    <package android:name="com.google.android.apps.messaging" />
+</queries>
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
