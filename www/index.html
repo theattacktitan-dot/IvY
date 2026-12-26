@@ -1595,7 +1595,6 @@
     }
     const sendBtn = document.getElementById('send-btn');
     function chargeSend() {
-      if (!textInput.value.trim() || working || listening) return;
       sendBtn.classList.remove('charging');
       void sendBtn.offsetWidth; // restarts the animation
       sendBtn.classList.add('charging');
