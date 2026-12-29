@@ -1004,7 +1004,7 @@
           title: title,
           body: body,
           channelId: REMINDER_CHANNEL_ID,
-          schedule: { at: fireDate }
+          schedule: { at: fireDate, allowWhileIdle: true }
         }]
       });
       return true;
@@ -1068,6 +1068,50 @@
       } catch (err) {
         await speak((isPrivate() ? 'Private mode is on. Turn it off, then say: try the plan again.' : 'I need the internet to make the plan. Say: try the plan again, once you are connected.'));
       }
+    }
+
+    const NUMBER_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, 'forty five': 45, 'forty-five': 45, half: 0.5 };
+    const DELAY = 'in (half an|\\d+|forty[ -]five|an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty) (seconds?|secs?|minutes?|mins?|hours?|hrs?)(?: time)?';
+    const CLOCK = '(\\d{1,2}(?::\\d{2})?(?: ?[ap]\\.?m\\.?)?)';
+
+    // "at 3" with no am or pm means whichever 3 o'clock comes next.
+    function clockTime(str, tomorrow) {
+      const time = parseTime(str);
+      if (!time) return null;
+      if (!tomorrow && !/[ap]\.?m/.test(str) && time.hour >= 1 && time.hour < 12) {
+        const now = new Date();
+        const mins = now.getHours() * 60 + now.getMinutes();
+        const first = time.hour * 60 + time.minute;
+        if (first <= mins && first + 720 > mins) time.hour += 12;
+      }
+      return time;
+    }
+
+    function parseReminder(lower) {
+      let t = lower.replace(/^(?:can you |could you |please )+/, '').replace(/^(?:set|create|add|make) (?:a |an )?reminder/, 'remind me').replace(/,? please$/, '');
+      if (!/^remind me\b/.test(t)) return null;
+      t = t.slice('remind me'.length).trim();
+      const tomorrow = /\btomorrow\b/.test(t);
+      t = t.replace(/\b(?:tomorrow|today)\b/, '').replace(/\s+/g, ' ').trim();
+      const tidy = function (x) { return x.replace(/^(?:to|that|about)\s+/, '').trim(); };
+
+      let m = t.match(new RegExp('^' + DELAY + ' (.+)$'));
+      let n, unit, task;
+      if (m) { n = m[1]; unit = m[2]; task = m[3]; }
+      else if ((m = t.match(new RegExp('^(.+) ' + DELAY + '$')))) { task = m[1]; n = m[2]; unit = m[3]; }
+      if (m) {
+        const amount = /^\d+$/.test(n) ? parseInt(n, 10) : NUMBER_WORDS[n === 'half an' ? 'half' : n];
+        const size = /^h/.test(unit) ? 3600000 : /^s/.test(unit) ? 1000 : 60000;
+        return { type: 'reminder', delay: amount * size, task: tidy(task) };
+      }
+
+      m = t.match(new RegExp('^(?:(?:at|for) )?' + CLOCK + ' (.+)$'));
+      let when, what;
+      if (m) { when = m[1]; what = m[2]; }
+      else if ((m = t.match(new RegExp('^(.+) (?:at|for) ' + CLOCK + '$')))) { what = m[1]; when = m[2]; }
+      const time = m && clockTime(when, tomorrow);
+      if (time) return { type: 'reminder', time: time, task: tidy(what), forceTomorrow: tomorrow };
+      return { type: 'reminder_help' };
     }
 
     function parseCommand(text) {
@@ -1253,15 +1297,8 @@
         if (time) return { type: 'alarm', time: time };
       }
 
-      m = lower.match(/remind me (tomorrow |today )?(?:at )?(.+?) to (.+)/);
-      if (m) {
-        const dayWord = m[1] ? m[1].trim() : null;
-        const time = parseTime(m[2]);
-        const task = m[3];
-        if (time) {
-          return { type: 'reminder', time: time, task: task, forceTomorrow: dayWord === 'tomorrow' };
-        }
-      }
+      const reminder = parseReminder(lower);
+      if (reminder) return reminder;
 
       return null;
     }
@@ -1609,10 +1646,21 @@
         return;
       }
 
+      if (cmd.type === 'reminder_help') {
+        await speak('Tell me when and what. For example: remind me in 10 minutes to drink water.');
+        return;
+      }
+
       if (cmd.type === 'reminder') {
-        const fireDate = nextOccurrence(cmd.time.hour, cmd.time.minute, cmd.forceTomorrow);
+        const fireDate = cmd.delay ? new Date(Date.now() + cmd.delay) : nextOccurrence(cmd.time.hour, cmd.time.minute, cmd.forceTomorrow);
         const timeLabel = fireDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        const ok = await scheduleReminderNotification('Reminder at ' + timeLabel, cmd.task, fireDate);
+        let ok = false;
+        try {
+          ok = await scheduleReminderNotification('Reminder at ' + timeLabel, cmd.task, fireDate);
+        } catch (err) {
+          await sayClip('error', 'Reminder problem: ' + err.message);
+          return;
+        }
         if (ok) await sayClip('reminder_set', 'Reminder: ' + cmd.task + ' at ' + timeLabel + '.');
         return;
       }
