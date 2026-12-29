@@ -455,8 +455,30 @@
     let voiceError = '';
     let voicePausedUntil = 0;
 
-    async function fetchVoice(text) {
+    function voiceStore(mode, action) {
+      return new Promise(function (resolve) {
+        try {
+          const open = indexedDB.open('ivy_voice', 1);
+          open.onupgradeneeded = function () { open.result.createObjectStore('clips'); };
+          open.onerror = function () { resolve(null); };
+          open.onsuccess = function () {
+            const tx = open.result.transaction('clips', mode);
+            const req = action(tx.objectStore('clips'));
+            tx.oncomplete = function () { open.result.close(); resolve(req.result || null); };
+            tx.onerror = tx.onabort = function () { open.result.close(); resolve(null); };
+          };
+        } catch (e) { resolve(null); }
+      });
+    }
+
+    async function savedVoice(text) {
       if (voiceCache.has(text)) return voiceCache.get(text);
+      const url = await voiceStore('readonly', function (st) { return st.get(VOICE_NAME + '|' + text); });
+      if (url) voiceCache.set(text, url);
+      return url;
+    }
+
+    async function fetchVoice(text) {
       const control = new AbortController();
       const timer = setTimeout(function () { control.abort(); }, 15000);
       try {
@@ -482,8 +504,8 @@
         });
         if (!audio) throw new Error('no audio came back');
         const url = 'data:audio/wav;base64,' + audio;
-        if (voiceCache.size > 30) voiceCache.clear();
         voiceCache.set(text, url);
+        await voiceStore('readwrite', function (st) { return st.put(url, VOICE_NAME + '|' + text); });
         voiceError = '';
         return url;
       } finally {
@@ -505,27 +527,43 @@
     // The phone voice may never report back after being stopped, so stopping releases the wait too.
     let releaseSpeech = null;
     let speechTurn = 0;
-    async function ttsSay(text) {
+    function startTurn() {
       const turn = ++speechTurn;
       const stopped = new Promise(function (resolve) { releaseSpeech = function () { speechTurn++; resolve('stopped'); }; });
+      return { stopped: stopped, over: function () { return turn !== speechTurn; } };
+    }
+    function phoneSay(text, turn) {
+      return Promise.race([
+        TextToSpeech.speak({ text: text, lang: 'en-US', rate: 1.0, pitch: 1.0, volume: 1.0 }),
+        turn.stopped
+      ]);
+    }
+    // Ordinary replies use the phone's voice: the free Fola allowance is far too small for them.
+    function ttsSay(text) {
+      return phoneSay(text, startTurn());
+    }
+    // Fixed phrases use Fola. If she is not available, the phone says the fallback words.
+    async function folaSay(phrase, fallback) {
+      const turn = startTurn();
       let off = false;
       try { off = !!localStorage.getItem(VOICE_OFF_STORE); } catch (e) {}
-      if (!off && !isPrivate() && getKey() && navigator.onLine !== false && Date.now() >= voicePausedUntil) {
+      if (!off) {
         try {
-          const url = await Promise.race([fetchVoice(text), stopped]);
-          if (url === 'stopped' || turn !== speechTurn) return;
-          const played = await Promise.race([playUrl(url), stopped]);
-          if (played) return;
-          voiceError = 'the audio would not play';
+          let url = await savedVoice(phrase); // already on the phone: nothing is sent
+          if (!url && !isPrivate() && getKey() && navigator.onLine !== false && Date.now() >= voicePausedUntil) {
+            url = await Promise.race([fetchVoice(phrase), turn.stopped]);
+          }
+          if (url === 'stopped' || turn.over()) return;
+          if (url) {
+            if (await Promise.race([playUrl(url), turn.stopped])) return;
+            voiceError = 'the audio would not play';
+          }
         } catch (err) {
           voiceError = err.message;
         }
-        if (turn !== speechTurn) return;
+        if (turn.over()) return;
       }
-      await Promise.race([
-        TextToSpeech.speak({ text: text, lang: 'en-US', rate: 1.0, pitch: 1.0, volume: 1.0 }),
-        stopped
-      ]);
+      await phoneSay(fallback || phrase, turn);
     }
 
     // Cuts off whatever Ivy is saying, recorded clip or phone voice.
@@ -563,7 +601,7 @@
       statusEl.textContent = 'Speaking';
       speaking = true;
       try {
-        await ttsSay(detail && key !== 'error' ? phrase + ' ' + detail : phrase);
+        await folaSay(phrase, detail && key !== 'error' ? phrase + ' ' + detail : phrase);
       } catch (err) {
         speaking = false;
         statusEl.textContent = 'TTS error: ' + err.message;
@@ -1340,8 +1378,14 @@
         voiceError = '';
         voicePausedUntil = 0;
         try { localStorage.removeItem(VOICE_OFF_STORE); } catch (e) {}
-        await speak('Good evening, Sensei. Your study block begins now.');
-        if (!getKey()) addBubble('ivy', 'Voice test: no Gemini key is saved.');
+        const sample = 'Good evening, Sensei. Your study block begins now.';
+        addBubble('ivy', sample);
+        statusEl.textContent = 'Speaking';
+        speaking = true;
+        try { await folaSay(sample); } catch (err) { voiceError = err.message; }
+        speaking = false;
+        statusEl.textContent = 'Tap to speak';
+        if (!getKey() && !voiceCache.has(sample)) addBubble('ivy', 'Voice test: no Gemini key is saved.');
         else addBubble('ivy', voiceError ? 'Voice test failed: ' + voiceError.slice(0, 200) : 'Voice test passed.');
         return;
       }
