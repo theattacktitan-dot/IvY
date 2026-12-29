@@ -1654,14 +1654,25 @@
       if (cmd.type === 'reminder') {
         const fireDate = cmd.delay ? new Date(Date.now() + cmd.delay) : nextOccurrence(cmd.time.hour, cmd.time.minute, cmd.forceTomorrow);
         const timeLabel = fireDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        let ok = false;
-        try {
-          ok = await scheduleReminderNotification('Reminder at ' + timeLabel, cmd.task, fireDate);
-        } catch (err) {
-          await sayClip('error', 'Reminder problem: ' + err.message);
+        // The Clock app rings properly, but it has no dates, so it only serves the next 24 hours.
+        const wait = fireDate.getTime() - Date.now();
+        if (wait < 24 * 3600000) {
+          try {
+            if (cmd.delay) await Alarm.createTimer({ duration: Math.round(cmd.delay / 1000), label: cmd.task, android: { skipUi: true } });
+            else await Alarm.createAlarm({ hour: fireDate.getHours(), minute: fireDate.getMinutes(), label: cmd.task, android: { skipUi: true } });
+            await sayClip('reminder_set', 'Reminder: ' + cmd.task + ' at ' + timeLabel + '.');
+          } catch (err) {
+            await sayClip('error', 'Reminder problem: ' + err.message);
+          }
           return;
         }
-        if (ok) await sayClip('reminder_set', 'Reminder: ' + cmd.task + ' at ' + timeLabel + '.');
+        try {
+          if (await scheduleReminderNotification('Reminder at ' + timeLabel, cmd.task, fireDate)) {
+            await speak('That is more than a day away, so you will only get a notification: ' + cmd.task + ' at ' + timeLabel + '.');
+          }
+        } catch (err) {
+          await sayClip('error', 'Reminder problem: ' + err.message);
+        }
         return;
       }
 
