@@ -430,12 +430,101 @@
     let speaking = false;
     let currentAudio = null;
 
+    // ---------- Private mode: Ivy sends nothing out ----------
+    const PRIVATE_STORE = 'ivy_private';
+    function isPrivate() {
+      try { return !!localStorage.getItem(PRIVATE_STORE); } catch (e) { return false; }
+    }
+    function showPrivate() {
+      document.querySelector('header').textContent = isPrivate() ? 'IvY \u00b7 private' : 'IvY';
+    }
+    // A last safeguard: every web request is refused while private mode is on.
+    const realFetch = window.fetch.bind(window);
+    window.fetch = function (url, options) {
+      if (isPrivate() && /^https?:/i.test(String(url))) return Promise.reject(new Error('private mode is on'));
+      return realFetch(url, options);
+    };
+    showPrivate();
+
+    // Ivy's voice is Google's "Fola". The phone's voice takes over if it cannot be reached.
+    const VOICE_MODEL = 'gemini-3.8-flash-tts';
+    const VOICE_NAME = 'Fola';
+    const VOICE_STYLE = 'Soft French accent, calm and unhurried, with quiet queenly dignity.';
+    const VOICE_OFF_STORE = 'ivy_phone_voice';
+    const voiceCache = new Map(); // repeated phrases are not requested twice
+    let voiceError = '';
+    let voicePausedUntil = 0;
+
+    async function fetchVoice(text) {
+      if (voiceCache.has(text)) return voiceCache.get(text);
+      const control = new AbortController();
+      const timer = setTimeout(function () { control.abort(); }, 15000);
+      try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          signal: control.signal,
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': getKey() },
+          body: JSON.stringify({
+            model: VOICE_MODEL,
+            input: [{ type: 'user_input', content: [{ type: 'text', text: text, annotations: [{ type: 'speech_metadata', style: VOICE_STYLE }] }] }],
+            response_format: { type: 'audio', mime_type: 'audio/wav' },
+            generation_config: { speech_config: [{ voice: VOICE_NAME }] }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (res.status === 429) voicePausedUntil = Date.now() + 10 * 60000;
+          throw new Error(res.status + ': ' + ((data.error && data.error.message) || 'refused'));
+        }
+        let audio = '';
+        (data.steps || []).forEach(function (step) {
+          (step.content || []).forEach(function (c) { if (c.type === 'audio' && c.data) audio = c.data; });
+        });
+        if (!audio) throw new Error('no audio came back');
+        const url = 'data:audio/wav;base64,' + audio;
+        if (voiceCache.size > 30) voiceCache.clear();
+        voiceCache.set(text, url);
+        voiceError = '';
+        return url;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function playUrl(url) {
+      return new Promise(function (resolve) {
+        const a = new Audio(url);
+        currentAudio = a;
+        a.onended = function () { resolve(true); };
+        a.onerror = function () { resolve(false); };
+        const p = a.play();
+        if (p && p.catch) p.catch(function () { resolve(false); });
+      });
+    }
+
     // The phone voice may never report back after being stopped, so stopping releases the wait too.
     let releaseSpeech = null;
-    function ttsSay(text) {
-      return Promise.race([
+    let speechTurn = 0;
+    async function ttsSay(text) {
+      const turn = ++speechTurn;
+      const stopped = new Promise(function (resolve) { releaseSpeech = function () { speechTurn++; resolve('stopped'); }; });
+      let off = false;
+      try { off = !!localStorage.getItem(VOICE_OFF_STORE); } catch (e) {}
+      if (!off && !isPrivate() && getKey() && navigator.onLine !== false && Date.now() >= voicePausedUntil) {
+        try {
+          const url = await Promise.race([fetchVoice(text), stopped]);
+          if (url === 'stopped' || turn !== speechTurn) return;
+          const played = await Promise.race([playUrl(url), stopped]);
+          if (played) return;
+          voiceError = 'the audio would not play';
+        } catch (err) {
+          voiceError = err.message;
+        }
+        if (turn !== speechTurn) return;
+      }
+      await Promise.race([
         TextToSpeech.speak({ text: text, lang: 'en-US', rate: 1.0, pitch: 1.0, volume: 1.0 }),
-        new Promise(function (resolve) { releaseSpeech = resolve; })
+        stopped
       ]);
     }
 
@@ -467,37 +556,18 @@
       statusEl.textContent = 'Tap to speak';
     }
 
-    function playClip(key) {
-      return new Promise(function (resolve) {
-        try {
-          const a = new Audio(VOICE[key]);
-          currentAudio = a;
-          a.onended = function () { resolve(true); };
-          a.onerror = function () { resolve(false); };
-          const p = a.play();
-          if (p && p.catch) p.catch(function () { resolve(false); });
-        } catch (e) {
-          resolve(false);
-        }
-      });
-    }
-
-    // Plays a recorded Piper clip. The bubble shows the clip's words plus any detail.
-    // If the clip cannot play, the phone's built-in voice says the same words instead.
+    // Fixed phrases. The bubble and the voice both include any detail, except technical errors.
     async function sayClip(key, detail) {
       const phrase = VOICE_TEXT[key];
       addBubble('ivy', detail ? phrase + ' ' + detail : phrase);
       statusEl.textContent = 'Speaking';
       speaking = true;
-      const ok = await playClip(key);
-      if (!ok) {
-        try {
-          await ttsSay(phrase);
-        } catch (err) {
-          speaking = false;
-          statusEl.textContent = 'TTS error: ' + err.message;
-          return;
-        }
+      try {
+        await ttsSay(detail && key !== 'error' ? phrase + ' ' + detail : phrase);
+      } catch (err) {
+        speaking = false;
+        statusEl.textContent = 'TTS error: ' + err.message;
+        return;
       }
       speaking = false;
       statusEl.textContent = 'Tap to speak';
@@ -596,6 +666,10 @@
     }
 
     async function askGemini(text) {
+      if (isPrivate()) {
+        await speak('Private mode is on, so I will not ask the AI. Type: private mode off, to allow it.');
+        return;
+      }
       let key = getKey();
       if (!key) {
         addBubble('ivy', 'I need your Gemini key first. Paste it in the box.');
@@ -710,7 +784,7 @@
     }
     // ---------- Backup and restore ----------
     // The Gemini key is deliberately left out.
-    const BACKUP_KEYS = ['ivy_notes', 'ivy_city', 'ivy_sessions', 'ivy_daily', 'ivy_active_block', 'ivy_target', 'ivy_block_minutes', 'ivy_study_plan'];
+    const BACKUP_KEYS = ['ivy_notes', 'ivy_city', 'ivy_sessions', 'ivy_daily', 'ivy_active_block', 'ivy_target', 'ivy_block_minutes', 'ivy_study_plan', 'ivy_private'];
 
     function makeBackup() {
       const data = {};
@@ -728,6 +802,7 @@
       found.forEach(function (k) { JSON.parse(parsed.data[k]); });
       if (!found.length) throw new Error('empty backup');
       found.forEach(function (k) { localStorage.setItem(k, parsed.data[k]); });
+      showPrivate();
 
       // Uninstalling removes scheduled notifications, so set the repeating ones again.
       let remindersOk = true;
@@ -991,7 +1066,7 @@
         await speak('Your study plan is ready, Sensei. Please read it through and check the times.');
         if (shown && shown.scrollIntoView) shown.scrollIntoView();
       } catch (err) {
-        await speak('I need the internet to make the plan. Say: try the plan again, once you are connected.');
+        await speak((isPrivate() ? 'Private mode is on. Turn it off, then say: try the plan again.' : 'I need the internet to make the plan. Say: try the plan again, once you are connected.'));
       }
     }
 
@@ -1014,6 +1089,14 @@
         planStep = -1;
         return { type: 'stop' };
       }
+
+      const privM = lower.match(/^(?:(?:turn|switch) )?(?:(on|off|enable|disable) )?private mode(?: (on|off))?$/);
+      if (privM && (privM[1] || privM[2])) {
+        return { type: 'private', on: /^(?:on|enable)$/.test(privM[1] || privM[2]) };
+      }
+      if (/^test (?:your |the )?voice$/.test(lower)) return { type: 'voice_test' };
+      if (/^use (?:the )?(?:phone|phone's) voice$/.test(lower)) return { type: 'voice_set', phone: true };
+      if (/^use (?:your|the fola|fola) voice$/.test(lower)) return { type: 'voice_set', phone: false };
 
       if (/^(?:back ?up|export|save) (?:my |the )?data$/.test(lower)) {
         return { type: 'backup' };
@@ -1186,6 +1269,43 @@
     async function runCommand(cmd, rawText) {
       if (cmd.type === 'wake') {
         await sayClip('greeting');
+        return;
+      }
+
+      if (cmd.type === 'private') {
+        try {
+          if (cmd.on) localStorage.setItem(PRIVATE_STORE, '1');
+          else localStorage.removeItem(PRIVATE_STORE);
+        } catch (e) {}
+        showPrivate();
+        await speak(cmd.on ? 'Private mode is on.' : 'Private mode is off.');
+        return;
+      }
+
+      if (cmd.type === 'voice_test') {
+        if (isPrivate()) {
+          await speak('Private mode is on. Turn it off to test my voice.');
+          return;
+        }
+      }
+
+      if (cmd.type === 'voice_set') {
+        try {
+          if (cmd.phone) localStorage.setItem(VOICE_OFF_STORE, '1');
+          else localStorage.removeItem(VOICE_OFF_STORE);
+        } catch (e) {}
+        voicePausedUntil = 0;
+        await speak(cmd.phone ? 'Using the phone voice.' : 'Using my own voice.');
+        return;
+      }
+
+      if (cmd.type === 'voice_test') {
+        voiceError = '';
+        voicePausedUntil = 0;
+        try { localStorage.removeItem(VOICE_OFF_STORE); } catch (e) {}
+        await speak('Good evening, Sensei. Your study block begins now.');
+        if (!getKey()) addBubble('ivy', 'Voice test: no Gemini key is saved.');
+        else addBubble('ivy', voiceError ? 'Voice test failed: ' + voiceError.slice(0, 200) : 'Voice test passed.');
         return;
       }
 
@@ -1517,6 +1637,11 @@
       // Tapping the mic while Ivy is talking silences her instead of starting a new recording.
       if (speaking) {
         await stopSpeaking();
+        return;
+      }
+      if (isPrivate()) {
+        // Speech recognition may send audio away, so the microphone is off too.
+        addBubble('ivy', 'Private mode is on, so the microphone is off. Please type.');
         return;
       }
       if (listening) {
